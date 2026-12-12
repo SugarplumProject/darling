@@ -20,6 +20,8 @@ set(mldr_sources
 	mldr.c
 	socket_bitmap.c
 	image_protection.c
+	dsmos.c
+	mldr_blowfish.c
 	interpreter_path.c
 	fat_slice.c
 	exec_target.c
@@ -207,7 +209,7 @@ add_executable(mldr_tsd_rewrite_test ${CMAKE_SOURCE_DIR}/tests/mldr/tsd_rewrite.
 target_include_directories(mldr_tsd_rewrite_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_tsd_rewrite COMMAND mldr_tsd_rewrite_test)
 
-add_executable(mldr_segment_mapping_test ${CMAKE_SOURCE_DIR}/tests/mldr/segment_mapping.c exec_policy.c)
+add_executable(mldr_segment_mapping_test ${CMAKE_SOURCE_DIR}/tests/mldr/segment_mapping.c exec_policy.c dsmos.c mldr_blowfish.c)
 target_include_directories(mldr_segment_mapping_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_segment_mapping COMMAND mldr_segment_mapping_test)
 
@@ -351,7 +353,7 @@ if (DARLING_EMU_GUESTS)
 	endif()
 
 	# the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage
-	add_executable(mldr_i386_loader_test ${CMAKE_SOURCE_DIR}/tests/mldr/i386_loader.c exec_policy.c commpage.c
+	add_executable(mldr_i386_loader_test ${CMAKE_SOURCE_DIR}/tests/mldr/i386_loader.c exec_policy.c commpage.c dsmos.c mldr_blowfish.c
 		emu/emu_space32.c emu/emu_guest_alloc32.c emu/emu_elfcalls32.c emu/emu_hostobj32.c macho_swap.c)
 	target_include_directories(mldr_i386_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests/mldr)
 	target_compile_options(mldr_i386_loader_test PRIVATE -pthread)

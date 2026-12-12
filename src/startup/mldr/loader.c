@@ -15,6 +15,7 @@
 
 #include "loader.h"
 #include "exec_policy.h"
+#include "dsmos.h"
 
 // Keyed on GEN_64BIT, not __aarch64__. mldr.c includes this file twice, once per word
 // size, and __aarch64__ is true in both passes, so a definition guarded only by the
@@ -669,6 +670,26 @@ no_slide:;
 					exit(1);
 				}
 
+				// DSMOS-protected segment (Finder, Dock, ...): XNU decrypts its pages when it pages them in, so
+				// mldr decrypts the 4 KiB pages at slice offset 0x3000 and above after mapping them.
+				size_t dsmos_first_page = 0, dsmos_pages = 0;
+				if ((seg->flags & MLDR_SG_PROTECTED_VERSION_1) && seg->filesize > 0)
+				{
+					if ((seg->fileoff % MLDR_DSMOS_PAGE_SIZE) != 0 || (seg->filesize % MLDR_DSMOS_PAGE_SIZE) != 0)
+					{
+						fprintf(stderr, "Protected segment %.16s is not 4096-byte aligned (fileoff %llu, filesize %llu).\n",
+							seg->segname, (unsigned long long)seg->fileoff, (unsigned long long)seg->filesize);
+						exit(1);
+					}
+					mldr_dsmos_require(seg->segname);
+					uint64_t first_off = seg->fileoff < MLDR_DSMOS_UNPROTECTED_SIZE ? MLDR_DSMOS_UNPROTECTED_SIZE : seg->fileoff;
+					if (first_off < (uint64_t)seg->fileoff + seg->filesize)
+					{
+						dsmos_first_page = (size_t)((first_off - seg->fileoff) / MLDR_DSMOS_PAGE_SIZE);
+						dsmos_pages = (size_t)(seg->filesize / MLDR_DSMOS_PAGE_SIZE) - dsmos_first_page;
+					}
+				}
+
 				if (!subpage_fallback)
 				{
 					// 1. Map the file-backed portion of the segment
@@ -682,6 +703,24 @@ no_slide:;
 							fprintf(stderr, "Cannot mmap segment %s at %p: %s\n", seg->segname, (void*)seg_addr, strerror(err));
 							mldr_explain_mmap_failure(err, seg_addr);
 							exit(1);
+						}
+
+						if (dsmos_pages > 0)
+						{
+							uintptr_t dsmos_start = (seg_addr + dsmos_first_page * MLDR_DSMOS_PAGE_SIZE) & ~(host_ps - 1);
+							size_t dsmos_len = mldr_page_roundup(seg_addr + seg->filesize, host_ps) - dsmos_start;
+							if (mprotect((void*)dsmos_start, dsmos_len, useprot | PROT_WRITE) != 0)
+							{
+								fprintf(stderr, "Cannot make protected segment %.16s writable: %s\n", seg->segname, strerror(errno));
+								exit(1);
+							}
+							for (size_t k = dsmos_first_page; k < dsmos_first_page + dsmos_pages; k++)
+								mldr_dsmos_decrypt_page((void*)(seg_addr + k * MLDR_DSMOS_PAGE_SIZE));
+							if (mprotect((void*)dsmos_start, dsmos_len, useprot) != 0)
+							{
+								fprintf(stderr, "Cannot restore protection of protected segment %.16s: %s\n", seg->segname, strerror(errno));
+								exit(1);
+							}
 						}
 
 						// The file mapping covers its whole last page: past filesize that page
@@ -785,6 +824,10 @@ no_slide:;
 							copied += (size_t)n;
 							remaining -= (size_t)n;
 						}
+
+						// the pages are still writable here
+						for (size_t k = dsmos_first_page; k < dsmos_first_page + dsmos_pages; k++)
+							mldr_dsmos_decrypt_page((void*)(seg_addr + k * MLDR_DSMOS_PAGE_SIZE));
 					}
 
 					if (seg->filesize < seg->vmsize)
