@@ -108,7 +108,7 @@
 	url = https://github.com/darlinghq/darling-security.git
 [submodule "src/external/libxpc"]
 	path = src/external/libxpc
-	url = https://github.com/darlinghq/darling-libxpc.git
+	url = https://github.com/SugarplumProject/darling-libxpc.git
 [submodule "src/external/gnutar"]
 	path = src/external/gnutar
 	url = https://github.com/darlinghq/darling-gnutar.git
